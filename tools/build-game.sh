@@ -26,9 +26,9 @@ set -uo pipefail
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 PORT=$(cd "$TOOLS/.." && pwd)
 CAMPAIGN=$(cd "$PORT/../.." && pwd)
-LAUNCHER_DIR=$CAMPAIGN/ports/_shared/bin/launcher-0.2.92
+LAUNCHER_DIR=$CAMPAIGN/ports/_shared/bin/launcher-0.2.110
 LAUNCHER=$LAUNCHER_DIR/horizon-launcher
-SDK_PIN=0a875da91dbb0fdcb7ba8c42c11341aa229af51a
+SDK_PIN=7ec3f5b46c2cd06bff377e8080bffef3e7edff19
 MIXINS_PIN=e59da9094f0c2fdda6c627fe9eff22dec6a906f0
 PIN=${SDK_PIN:0:7}
 INSTANCE=${MIFA_INSTANCE:-mifa-e2e}
@@ -60,7 +60,7 @@ except Exception: d={}
 print(next((v for v in d.get("installed",[]) if v.endswith("-'$PIN'")), ""))')
 [ -n "$TAG" ] || die "the launcher has no Nightly at $PIN; run ports/tools/launcher-game.sh ensure" 5
 [ -f "$VERSIONS/$TAG/.local/horizon-client/$RES_VERSION/horizon-resources.json" ] \
-    || die "$TAG is not prepared for $RES_VERSION; run ports/tools/launcher-game.sh build <mod>" 7
+    || die "$TAG is not prepared for $RES_VERSION; run ports/tools/gh-slice.sh prepare (hosted) <mod>" 7
 
 # One instance, made once; the parent is its only installed native mod.
 launcher instance list --json 2>/dev/null | python3 -c '

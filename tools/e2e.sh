@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # In-game check for mifa: the 18 addons above tier 2 and the recipes the parent can run.
 #
-# The game is **two mods**: Industrial Foregoing 0.2.5 (built into the game) and this
+# The game is **two mods**: the parent Industrial Foregoing (>=0.2.5, built into the game; the
+# hosted run builds its author repo's main) and this
 # package (`--dev-mod ports/mifa/mifa.hmod`). Nothing here tests the parent's own slice;
 # every assertion is about what this package adds to it:
 #
@@ -19,8 +20,11 @@
 #      result empty;
 #   E  the 10 carried chamber recipes: each matches its own grid (id and bar length), runs to
 #      the same product with every input slot emptied and the recipe's fluid taken; the
-#      chamber's table reports **33/33** recipes (the parent's 23 + this package's 10), which
-#      is only true when every `c:` tag this package declares has a member;
+#      chamber's table reports **35/35** recipes (the parent's 25 + this package's 10), which
+#      is only true when every `c:` tag this package declares has a member. The parent's count
+#      is `PARENT_CHAMBER_RECIPES` (hosted reads it from the parent clone; the default is the
+#      25 files of `industrialforegoing` 0.2.39/0.2.42), so a parent that carries more
+#      chamber recipes does not silently invalidate the sum;
 #   F  a wrong-ingredient control: the same grid with one cell wrong matches nothing, takes no
 #      fluid and spends no FE;
 #   G  the parent's own tier-2 recipe still matches — both crafts exist for one parent item.
@@ -53,6 +57,10 @@ SOCK=${SOCK:-${E2E_TMP:-/tmp/opencode}/mifa-e2e.sock}
 SELFTEST=${SELFTEST:-0}
 NEGATIVE=${NEGATIVE:-0}
 KEEP=${KEEP:-0}
+# The parent's own dissolution-chamber recipes, measured from the parent tree the game was
+# built from (the hosted workflow counts the clone's data files). 25 is `industrialforegoing`
+# 0.2.39/0.2.42; the chamber's table is this plus the 10 this package carries.
+PARENT_CHAMBER=${PARENT_CHAMBER_RECIPES:-25}
 WORLD=MifaE2E
 
 # The End, in the void: machines at x=200,203,..,215 (one per tier, three apart so the
@@ -526,8 +534,8 @@ echo "== E: the carried chamber recipes =="
 ctl command "clear @s" >/dev/null
 place_chamber
 cbar
-expect "the chamber's recipe table (the parent's 23 + this package's 10)" \
-    "$F_RECIPES/$F_RECIPES_TOTAL" "33/33"
+expect "the chamber's recipe table (the parent's $PARENT_CHAMBER + this package's 10)" \
+    "$F_RECIPES/$F_RECIPES_TOTAL" "$((PARENT_CHAMBER + 10))/$((PARENT_CHAMBER + 10))"
 
 # The plate the four chamber runs of each kind share: the tag members are the concrete
 # items (`#c:ores/netherite_scrap` is ancient debris, `#c:gears/netherite` is the gear
@@ -642,4 +650,4 @@ cbar
 expect "the parent's own tier-2 product" "$(chamber_slot 8)" "$TIER_TWO_EFFICIENCY x1"
 echo "  both crafts exist: this package's (one gear + tier 1) and the parent's (two gears)"
 
-echo "PASS: the package loads and its 19 items exist with their own names; a speed tier 3 addon seats and its bar falls four a tick, and every tier 3-8 seats with the parent's own multiplier (speed 1+t, efficiency 1-t*0.1, the bar 70/60/50/39/30/19 — the jar's float literals); a crafted speed tier 8 seats and reads nine; a processing addon is refused (the parent reads Speed and Efficiency only); the netherite gear crafts in a smithing table from #c:gears/diamond and #c:ingots/netherite with the inputs consumed and a wrong base empty; the chamber reports 33/33 recipes and the 10 carried ones each match their own grid, run to their product and consume every input and the recipe's fluid; a wrong cell matches nothing; and the parent's own tier-2 craft still exists beside this package's"
+echo "PASS: the package loads and its 19 items exist with their own names; a speed tier 3 addon seats and its bar falls four a tick, and every tier 3-8 seats with the parent's own multiplier (speed 1+t, efficiency 1-t*0.1, the bar 70/60/50/39/30/19 — the jar's float literals); a crafted speed tier 8 seats and reads nine; a processing addon is refused (the parent reads Speed and Efficiency only); the netherite gear crafts in a smithing table from #c:gears/diamond and #c:ingots/netherite with the inputs consumed and a wrong base empty; the chamber reports 35/35 recipes and the 10 carried ones each match their own grid, run to their product and consume every input and the recipe's fluid; a wrong cell matches nothing; and the parent's own tier-2 craft still exists beside this package's"
