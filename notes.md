@@ -390,23 +390,151 @@ lock the verifier warns about does not appear here: the probe is written for a p
 The licence entry is untouched: `unzip -p mifa.hmod LICENSE` is byte-identical to `ports/mifa/LICENSE`
 (`Copyright (c) 2024 Christofmeg` and the MIT permission paragraph, verbatim).
 
+## Hosted re-verification at `7ec3f5b` (2026-12-16) — audit-close, no bump
+
+**Gate.** The previous Next slice row was pin-gated, so it was re-gated short and a workable row was
+taken from the coverage table: the parent re-run the dependency section already owed. Re-gate, with
+cites:
+
+| Symbol | Re-gate 2026-12-16 | Verdict |
+|---|---|---|
+| `c:experience` (fluid tag) | the prepared 26.3 resources carry **no** `c` tag group: `find …/26.3/data -maxdepth 2 -type d -name c` → 0; the parent declares 7 fluid keys (`dissolution.rs:57-69`: latex, pink_slime, ether_gas, meat, essence, sewage, milk) and no tag reader | still absent |
+| `industrialforegoing:sludge`, `biofuel` | `grep -rn "sludge\|biofuel" ports/industrialforegoing/{src,data}` → **0** hits | still undeclared |
+| `industrialforegoing:processing_addon_tier_1\|2` | `grep -rn processing_addon ports/industrialforegoing/{src,data}` → **0** hits | still not shipped |
+| the parent's `Processing` reader | `AugmentType::ALL = [Speed, Efficiency]` (`runtime.rs:55`) and the unit test pins `from_name("Processing") == None` | still unread |
+| `titanium:augments` component / `dissolution_chamber` type | registered (`lib.rs:367` `component_types`; the chamber's recipe type) | present |
+
+So every row of the tier-4 chain stays `blocked(parent-surface: …)`: this package can add none of
+those recipes or payloads until the parent ships them. What the parent *did* change is its size:
+`industrial_foregoing@main` is 0.2.39 at `7ec3f5b` and now carries **25** dissolution-chamber recipes
+(23 at 0.2.5) and 7 declared fluids (3 then), so the old in-game total (`33/33`) and the old two-mod
+floor pin were stale facts about the parent, not about this package.
+
+**Task-1 gate facts.**
+
+| Gate | Command | Result |
+|---|---|---|
+| licence | `python3 var/autopilot/licence-gate.py mifa` | `mifa: MIT  status=ported-partial -> dispatchable`, exit 0 |
+| dispatch | `python3 var/autopilot/dispatch-gate.py mifa` | `mifa: registry -> OURS on main (status=ported-partial): publish an Update, never an Add`, exit 0 |
+| manifest pin | `ports/mifa/horizon-mod.toml` | **no `[native]` block** (content-only), `version = "0.2.2"` — there is no pin identity field to re-cut |
+| delivered package | `sha256sum ports/mifa/mifa.hmod` | 63,411 B, `cb56241774645af99b4135a0fe01668b4bdac47eba40a75945b369f9f7849149` (equals `mods/mifa.toml@main`'s 0.2.2 record) |
+| merge state | `gh api …/contents/mods/mifa.toml?ref=main`; `gh pr list --state open --search mifa` | 0.2.2 published 2026-11-23, no open PR |
+| author repo | `gh repo view AdLf0208/mifa` | public, default `main`; no `test/github-actions-mifa` branch and no runs before this slice |
+| route | `gh-slice.sh route mifa --kind full` | `ROUTE_BACKEND=github` (`circle token invalid/suspended`), `GH_CORE_PCT=94` |
+
+**Recut verdict: none.** The package has no pin identity field (content-only), so there is nothing to
+re-pin and no version bump: the delivered archive and 0.2.2 stay.
+
+**Pipeline.** `gh-slice.sh prepare mifa --dry-run` refuses the layout
+(`ERROR: …/ports/mifa/Cargo.toml missing`), as it does for a content-only port, so the manual
+content-only adaptation of the template (the proven `betterdeserttemples` shape) was used: branch
+`test/github-actions-mifa` on `AdLf0208/mifa` at `8fd383e`, carrying the exact slice bytes, a
+workflow whose e2e job builds the **parent's** author repo at the same pin and launches with
+`--dev-mod mifa.hmod`, and the ladder as content checks.
+
+**Hosted run [49782099231](https://github.com/AdLf0208/mifa/actions/runs/49782099231)** (push-triggered,
+`conclusion=success`; nightly `nightly-2026-12-13-7ec3f5b`):
+
+- ladder: `gen_content: 84 generated files, 0 drifted` (`EXIT:0`); two builds byte-identical
+  `875e910662275764bcec8d8c742dd78e732e7fffa94cfe7dbc3d77721004ad3a`; `check`:
+  `mifa 0.2.2 (mod, API 0.2, both) … no code: content only` (`CHECK_EXIT:0`); `FITS_EXIT:2`
+  (`… doesn't apply`); `PACK_EXIT:0`.
+- e2e: parent `industrialforegoing 0.2.39 at 7ec3f5b…; 25 dissolution-chamber recipe files`,
+  `Compiling industrialforegoing (1 of 1)`, `native-7ec3f5b-627321fb9b0d built and selected`;
+  the two-mod leg `PASS` + **`EXIT:0`** with the chamber table **35/35** (25 + 10), and every
+  earlier headline leg green in the same run (tiers 3-8 read speed 4/5/6/7/8/9 and efficiency
+  0.70/0.60/0.50/0.40/0.30/0.20 with bars 70/60/50/**39**/30/**19**; the rate 62→30 over 8 ticks;
+  the crafted tier 8 seats at 9; the smithing recipe; the 10 carried chamber recipes; a wrong
+  cell matches nothing; the parent's own tier-2 craft).
+- SELFTEST inverted leg: `FAIL: tier 3: the speed the seated addon reads is 4, expected 5` →
+  **`EXIT:1`**.
+- control (`NEGATIVE=1`, the same game without `--dev-mod`): the parent machine places, then
+  `FAIL: the control game's count of mifa:speed_addon_3 (the package is off) is 0, expected 1` →
+  **`EXIT:1`**.
+- no `ctl screenshot` is taken by this harness, so there is no visual claim; the mirror reports no
+  `e2e-shots` artifact.
+- `check-e2e-logs.py mifa-e2e --strict` → `logs=6 ok=6 missing-exit=0 bad-exit=0` (exit 0);
+  `verify-sdk-package.py mifa` → `1/1 package(s) verified`.
+
+**Archive delta, recorded not republished.** The rebuild at this pin is 62,197 B
+`875e9106…` raw and **63,522 B** packed with `LICENSE`, against the delivered 0.2.2 archive's
+63,411 B `cb562417…`: **108 entries in both**, the tree is the same (`gen_content --check` 84/0), so
+the 111 bytes are container-level (the pin's packaging/compression), not content. The brief's rule is
+a bump only when product lands; this slice adds none, so the delivered archive and version are kept.
+
+**`check-slice.py` is not applicable here and is recorded, not waived:** `check-slice.py mifa
+--strict` exits 1 with `manifest pin is (none), not a campaign pin` and `no evidence dir
+repin-7ec3f5b/` — it verifies a re-pinned *native* manifest, and this is a content-only audit-close.
+
+Pin: content-only package (no `[native]` block); the hosted pipeline ran at
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`, parent `industrialforegoing`
+0.2.39 at the same pin.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (loaded for the parent-surface read; no Rust change shipped)
+
 ## Next slice
 
-**The tier-4 chain, once a liquid-XP fluid exists** — the gap line is
-`c:experience -> MISSING` in `resolve-symbols-after-0.2.5.log`, which blocks `*_addon_4` and, with
-the parent exporting sludge/biofuel, `*_addon_5|6` too. It fits the tier (`machines`: a chamber
-recipe is the product) and needs no code here: one `run_recipe` line per recipe the moment the
-fluid id exists, plus the processing chain when the parent ships `processing_addon_tier_1|2` and
-its reader learns `Processing` (then `processing_addon_3` and the six `Processing` payloads become
-seatable, and B3 becomes a positive assertion). The cheapest next step is a **parent** slice, not
-this one: declare `sludge`/`biofuel` and the two processing addons, and this port gains 8 recipes
-and 6 measurable addons.
-
-The dependency fix does not change that order, but it does add one obligation: when the parent's
-next slice lands (0.2.12 was in flight while this ran), mifa's leg must be re-run against that build,
-because B3's "a Processing addon is refused" is a statement about the parent's reader and becomes a
-positive assertion the moment the parent reads `Processing`. The tile to re-cut is
-`tools/build-game.sh`'s parent: this slice pinned it to the delivered 0.2.5 source through
-`MIFA_PARENT_SRC`; the re-run against a newer published parent drops that variable.
+**The tier-4/5/6 chain and the Processing payloads, once the parent ships their surface** — the gap
+lines are `c:experience -> MISSING`, `industrialforegoing:sludge/biofuel` undeclared and
+`AugmentType::ALL` two-wide (the re-gate table above). It fits the tier (`machines`: a chamber
+recipe is the product) and needs no code here: one `run_recipe` line per recipe the moment each
+symbol exists, plus `processing_addon_3` and the six `Processing` payloads when the parent ships
+`processing_addon_tier_1|2` and reads `Processing` (B3 then becomes a positive assertion, its exact
+assertion being that seating `mifa:processing_addon_3` leaves the speed at 4 while the readout gains
+the processing multiplier). The cheapest next step is still a **parent** slice, not this one:
+declare `sludge`/`biofuel`/a liquid-XP fluid and the two processing addons, and this port gains
+8 recipes and 6 measurable addons. Any future mifa slice re-runs this hosted pipeline first
+(`PARENT_CHAMBER_RECIPES` is read from the parent clone, so a growing parent table does not
+invalidate the sum).
 
 Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/none (no Rust change — the slice is content-only by measurement; `rust-best-practices` was read for the shape decision and does not apply to a package with no crate)
+
+## Parent-surface re-gate at `7ec3f5b` (2026-12-18) — evidence-only, no bump, no dispatch
+
+**Gate.**
+
+| Gate | Command | Result |
+|---|---|---|
+| licence | `python3 var/autopilot/licence-gate.py mifa` | `mifa: MIT  status=ported-partial -> dispatchable`, exit 0 |
+| dispatch | `python3 var/autopilot/dispatch-gate.py mifa` | `licence -> MIT: ok`; `registry -> OURS on main (status=ported-partial): publish an Update, never an Add`, exit 0 |
+| registry head | `gh api repos/horizon-rust/horizon-mods/contents/mods/mifa.toml?ref=main` | head version **0.2.2** (published 2026-11-23), sha `cb562417…`; no later record |
+| open PRs | `gh pr list --repo horizon-rust/horizon-mods --state open --search mifa` | none — no open `submit/mifa-*` PR |
+| delivered package | `sha256sum ports/mifa/mifa.hmod; stat -c%s ports/mifa/mifa.hmod` | 63,411 B, `cb56241774645af99b4135a0fe01668b4bdac47eba40a75945b369f9f7849149` |
+| manifest | `ports/mifa/horizon-mod.toml` | `version = "0.2.2"`, no `[native]` block (content-only: no pin identity field to re-cut) |
+| author repo | `gh api repos/AdLf0208/mifa/branches` | `main` + `test/github-actions-mifa` (head `14f8a6c`) |
+| route at the gate | `bash ports/tools/gh-slice.sh route mifa --kind full --dry-run` | `ROUTE_BACKEND=sengi`: queue GitHub first but `GH_ACTIVE_JOBS=39 >= 20`, Cloudflare platform-ineligible, Sengi 39/8 vs Groundbox 22/4 → sengi; `GH_CORE_PCT=64` |
+
+**Re-gate of the notes-tail row.** The five symbols, measured against the parent the hosted e2e actually builds: `AdLf0208/industrialforegoing` main, **0.2.39** (tarball read 2026-12-18) — not the in-flight campaign tree (`ports/industrialforegoing` is 0.2.49, unpublished). Evidence: `ports/_shared/evidence/mifa/regate-parent-surface-7ec3f5b.log`.
+
+| Symbol | Measurement 2026-12-18 | Verdict |
+|---|---|---|
+| `c:experience` (fluid tag) | prepared 26.3 resources: 0 `c` tag dirs; the parent's `fluid_of` reads `fluid`/`id`, never `tag`; 0 `c:experience` hits in the parent 0.2.39 `src`+`data` | still absent (`blocked(c:experience)`) |
+| `industrialforegoing:sludge` | 0 hits in the parent 0.2.39 `src`+`data`; `DECLARED_FLUIDS` is 7 (latex, pink_slime, ether_gas, meat, essence, sewage, milk) | still absent |
+| `industrialforegoing:biofuel` | 0 hits in 0.2.39 | still absent on the published surface (the in-flight 0.2.49 tree declares it — 123 hits, BioReactor/Biofuel Generator slices — but it is unpublished and not the surface a run builds) |
+| `industrialforegoing:processing_addon_tier_1\|2` | 0 hits | still absent |
+| the parent's `Processing` reader | `AugmentType::ALL: [Self; 2] = [Self::Speed, Self::Efficiency]`; the unit test pins `from_name("Processing") == None` | still unread |
+
+**Verdict: no symbol landed on the surface this package can bind to.** There is nothing to carry: no recipe line, no payload assertion, no product change. `{efficiency,processing,speed}_addon_4/5/6`, `processing_addon_3`, the processing tier-2 re-declaration and the six `Processing` payload effects stay `blocked(parent-surface: …)`; no coverage row moves to `tested`. The coverage table above is unchanged, re-gated rather than re-written.
+
+**No bump, no dispatch.** The brief's rule is a bump only when product lands, and this slice lands none, so the delivered archive and 0.2.2 stay. A hosted run of the unchanged bytes would re-prove exactly what run [49782099231](https://github.com/AdLf0208/mifa/actions/runs/49782099231) already proves at the same pin and the same parent 0.2.39 (chamber **35/35** = 25 parent + 10 carried, `PASS` + `EXIT:0`, inverted `SELFTEST` `EXIT:1`, control `EXIT:1`), so no pipeline was dispatched; the route at the gate is recorded above. The branch workflow at its current head `14f8a6c` is a generic content prepare that no longer builds the parent into the game (the proven adaptation was `8fd383e`), so a dispatch would have to restore that adaptation first and would then still re-prove the same unchanged state.
+
+Pin: content-only package (no `[native]` block); hosted pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`; parent `industrialforegoing` 0.2.39 at the same pin.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (read for the shape decision; no Rust change shipped)
+
+Visual: headless (the harness does not support screenshot capture - tools/e2e.sh launches --offscreen but never calls ctl screenshot - and this evidence-only slice ran no game leg), no frames, no visual claim
+
+CI: backend=none (blocked at the parent surface: no pipeline dispatched - no CI dispatch for an evidence-only re-gate with no product change; route at the gate ROUTE_BACKEND=sengi, GH saturated at 39 active jobs); single backend: no other backend tried
+
+## Next slice
+
+**The same tier-4/5/6 chain and the Processing payloads, once the parent ships their surface** — the
+five gap lines are unchanged (`c:experience` no member, `sludge`/`biofuel` undeclared on the published
+parent, `processing_addon_tier_1|2` absent, `AugmentType::ALL` two-wide). The first symbol expected to
+land is `industrialforegoing:biofuel` (already declared in the unpublished 0.2.49 parent tree), then
+`sludge`, then a liquid-XP fluid member plus a tag-reading `fluid_of`, then the processing addons and a
+`Processing` arm. The smallest provable step when the first lands: carry
+`{efficiency,processing,speed}_addon_6` and assert one `run_recipe …_addon_6 1200 biofuel 6000` line
+per recipe (matched id, product in output slot 8, `items 0`, fluid 0 mB); when the parent reads
+`Processing`, B3 turns positive: seating `mifa:processing_addon_3` leaves speed at 4 and the readout
+gains the processing multiplier.

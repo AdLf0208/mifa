@@ -1,24 +1,23 @@
-# Tier G hosted pipeline — CONTENT-ONLY adaptation of
-# ports/_shared/github-actions/template-pipeline.yml (no Cargo.toml, no Rust).
-# Based on the working content-only workflow used by betterstrongholds
-# (run 49776424427 / 49851559697) and generalized by gh-slice.sh prepare.
-#
+# Tier G hosted pipeline, CONTENT-ONLY ADD-ON adaptation of
+# ports/_shared/github-actions/template-pipeline.yml (manual template
+# fallback: the content template has no parent build).
 # Deviations from the native template, stated:
-#   - No Rust fmt/clippy/test ladder: the port ships carried content only.
-#   - Ladder = optional patch --check (when tools/apply_patches.py supports it),
-#     package build x2 byte-identical, cargo horizon-mod check, fits
-#     (exit 2 = not applicable for content-only).
-#   - No native-build/export of the mod: the e2e launches the unmodded
-#     Nightly game with --dev-mod (the harness's own shape). The delivered
-#     package is still built once in the e2e job so harnesses that require a
-#     root/content <mod>.hmod precondition find it.
-#   - SDK_PIN is the campaign pin (content manifests carry no [native].horizon).
-#   - Artifacts text logs only + separate 1-day e2e-shots artifact.
-# Hard rules: never publish, never main, contents: read.
+#   - SDK_PIN is a constant: a content mod has no [native].horizon pin to
+#     read; the parent's manifest is asserted to name the same pin.
+#   - No native-build/export of mifa itself: the e2e launches a game whose
+#     only native mod is the parent (industrialforegoing), built from the
+#     PUBLISHED 0.2.48 package (its public release asset, sha256-verified,
+#     unzipped: it carries src/ + Cargo.toml), with --dev-mod mifa.hmod.
+#     0.2.48 is the parent's first BioReactor release: it declares
+#     industrialforegoing:biofuel, which the three tier-6 recipes name.
+#   - Ladder = content checks (gen_content --check, package build x2
+#     byte-identical, check, licence pack x2 identical, fits not-applicable,
+#     package artifact + manifest for the mirror).
+# Artifacts text logs only; shots artifact kept (this harness takes none).
 name: test-pipeline
 "on":
   push:
-    branches: [test/github-actions-mifa] # ADAPT: test/github-actions-mifa
+    branches: [test/github-actions-mifa]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,11 +25,13 @@ concurrency:
   group: test-pipeline-${{ github.ref }}
   cancel-in-progress: true
 env:
-  MOD_ID: "mifa" # ADAPT: this port's mod id
-  RUN_SELFTEST: "true" # ADAPT: "true" only if tools/e2e.sh honors SELFTEST=1 (inverted leg must fail)
-  MANIFEST_DIR: "." # ADAPT: dir containing the buildable horizon-mod.toml
-  CONTENT_DIR: "." # ADAPT: carried content tree (patch --check / harness)
-  SDK_PIN: "7ec3f5b46c2cd06bff377e8080bffef3e7edff19" # campaign pin (content manifest has no [native] pin)
+  MOD_ID: "mifa"
+  RUN_SELFTEST: "true"
+  PARENT_ID: "industrialforegoing"
+  PARENT_REPO: "AdLf0208/industrial_foregoing"
+  PARENT_VERSION: "0.2.48"
+  PARENT_PKG_SHA256: "d165d73e6160235b4b77f89653b143d8bb9ea00981d3547e0e88babb2fbdcbb1"
+  SDK_PIN: "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
   LAUNCHER_VERSION: "0.2.110"
   LAUNCHER_TARBALL_SHA: 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
 jobs:
@@ -48,19 +49,12 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/lib/android || true
           df -h / | tail -n 1
-      - name: Patches check (flat author-repo layout; when tools/apply_patches.py supports --check)
-        shell: bash
+      - name: Rust 1.99.1 (pinned, never floating stable)
         run: |
-          set +e
-          if [ -f tools/apply_patches.py ] && grep -q -- '--check' tools/apply_patches.py; then
-            python3 tools/apply_patches.py --content "$CONTENT_DIR" --check 2>&1 | tee "$RUNNER_TEMP/patches.log"
-            code=${PIPESTATUS[0]}
-          else
-            echo "no tools/apply_patches.py --check support; skipped" | tee "$RUNNER_TEMP/patches.log"
-            code=0
-          fi
-          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/patches.log"
-          exit $code
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.1 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version && cargo --version
       - name: Cargo cache (registry; pin-keyed)
         uses: actions/cache@v4
         with:
@@ -70,7 +64,7 @@ jobs:
           key: cargo-content-${{ runner.os }}-${{ env.SDK_PIN }}-v1
           restore-keys: |
             cargo-content-${{ runner.os }}-${{ env.SDK_PIN }}-
-      - name: Cache cargo-horizon-mod tool (pin-keyed; .hmod-tool/hmod-tool)
+      - name: Cache cargo-horizon-mod tool (pin-keyed)
         id: hmodtool-cache
         uses: actions/cache@v4
         with:
@@ -83,7 +77,6 @@ jobs:
         shell: bash
         run: |
           set +e
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.1 --profile minimal
           export PATH="$HOME/.cargo/bin:$PATH"
           src="$RUNNER_TEMP/horizon-src-tool"
           mkdir -p "$src"
@@ -112,47 +105,87 @@ jobs:
             && echo "SDK api-source sha256-verified"
           tar -xJf .sdk-cache/api-source.tar.xz -C .horizon/sdk/api
           test -f .horizon/sdk/api/crates/horizon-mod-api/Cargo.toml && echo "SDK api materialised"
-      - name: Package build x2 byte-identical + check + fits (content-only)
+      - name: Content generator check (the port's rule for a content package)
+        shell: bash
+        run: |
+          set +e
+          python3 tools/gen_content.py --check 2>&1 | tee "$RUNNER_TEMP/gen-content-check.log"
+          code=${PIPESTATUS[0]}
+          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/gen-content-check.log"
+          exit $code
+      - name: Package build x2 byte-identical + check + licence x2 + fits + manifest (content-only)
         shell: bash
         run: |
           set +e
           export PATH="$PWD/.hmod-tool:$HOME/.cargo/bin:$PATH"
-          cd "$MANIFEST_DIR"
           timeout 1200 env -u HORIZON_SDK_BASE cargo horizon-mod build > "$RUNNER_TEMP/package-build.log" 2>&1
           code=$?
           tail -n 5 "$RUNNER_TEMP/package-build.log"
           echo "EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
           [ $code -eq 0 ] || exit $code
-          hmod="target/horizon-mod/$MOD_ID.hmod"
-          sha1=$(sha256sum "$hmod" | cut -d' ' -f1)
+          sha1=$(sha256sum target/horizon-mod/mifa.hmod | cut -d' ' -f1)
           timeout 1200 env -u HORIZON_SDK_BASE cargo horizon-mod build >> "$RUNNER_TEMP/package-build.log" 2>&1
           code=$?
           echo "EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
           [ $code -eq 0 ] || exit $code
-          sha2=$(sha256sum "$hmod" | cut -d' ' -f1)
+          sha2=$(sha256sum target/horizon-mod/mifa.hmod | cut -d' ' -f1)
           echo "build1 sha256 $sha1"
           echo "build2 sha256 $sha2"
           { [ "$sha1" = "$sha2" ] && [ -n "$sha1" ]; } || { echo "::error::package builds differ"; exit 1; }
-          cargo horizon-mod check "$hmod" 2>&1 | tee -a "$RUNNER_TEMP/package-build.log"
+          python3 tools/pack_license.py 2>&1 | tee -a "$RUNNER_TEMP/package-build.log"
+          code=${PIPESTATUS[0]}
+          echo "PACK_EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
+          [ $code -eq 0 ] || exit $code
+          packed1=$(sha256sum mifa.hmod | cut -d' ' -f1)
+          timeout 1200 env -u HORIZON_SDK_BASE cargo horizon-mod build >> "$RUNNER_TEMP/package-build.log" 2>&1
+          code=$?
+          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
+          [ $code -eq 0 ] || exit $code
+          python3 tools/pack_license.py >> "$RUNNER_TEMP/package-build.log" 2>&1
+          code=$?
+          echo "PACK_EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
+          [ $code -eq 0 ] || exit $code
+          packed2=$(sha256sum mifa.hmod | cut -d' ' -f1)
+          echo "delivered build1 sha256 $packed1"
+          echo "delivered build2 sha256 $packed2"
+          { [ "$packed1" = "$packed2" ] && [ -n "$packed1" ]; } || { echo "::error::delivered packages differ"; exit 1; }
+          cargo horizon-mod check mifa.hmod 2>&1 | tee -a "$RUNNER_TEMP/package-build.log"
           code=${PIPESTATUS[0]}
           echo "CHECK_EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
           [ $code -eq 0 ] || exit $code
           set +e
-          cargo horizon-mod fits "$hmod" --build nightly > "$RUNNER_TEMP/fits.log" 2>&1
-          echo "FITS_EXIT:$? (2 = fits doesn't apply to a content-only package)" | tee -a "$RUNNER_TEMP/fits.log"
+          cargo horizon-mod fits mifa.hmod --build "$SDK_PIN" > "$RUNNER_TEMP/fits.log" 2>&1
+          fits=$?
+          echo "FITS_EXIT:$fits (2 = fits doesn't apply to a content-only package)" | tee -a "$RUNNER_TEMP/fits.log"
           cat "$RUNNER_TEMP/fits.log"
+          {
+            echo "PACKAGE_SHA256=$packed2"
+            echo "PACKAGE_SIZE=$(stat -c %s mifa.hmod)"
+            echo "CHECK_EXIT=$code"
+            echo "FITS_EXIT=$fits"
+          } | tee "$RUNNER_TEMP/package-manifest.txt"
+      - name: Upload the delivered package (one .hmod; the mirror verifies it against the manifest)
+        uses: actions/upload-artifact@v4
+        with:
+          name: hmod-package-${{ github.run_id }}
+          path: mifa.hmod
+          retention-days: 7
+          if-no-files-found: error
       - name: Upload ladder logs (text only)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ladder-logs-${{ github.run_id }}
-          path: ${{ runner.temp }}/*.log
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/package-manifest.txt
           retention-days: 7
           if-no-files-found: ignore
   e2e:
-    name: e2e (install/prepare + tools/e2e.sh on the unmodded Nightly)
+    name: e2e (parent native-build + tools/e2e.sh with --dev-mod mifa)
+    needs: ladder
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,12 +200,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends pkg-config libasound2-dev libudev-dev \
             mesa-vulkan-drivers libvulkan1 xvfb x11-utils libx11-6 libxcursor1 libxrandr2 libxi6 libxinerama1 \
             libxkbcommon0 libxkbcommon-x11-0 libgl1 libegl1 libfontconfig1-dev libxkbcommon-dev libxcb1-dev \
-            libwayland-dev libvulkan-dev libxkbcommon-x11-dev python3-pil > /dev/null
-          if ! python3 -c 'import PIL; print("PIL ok", PIL.__version__)' 2>/dev/null; then
-            python3 -m pip install --break-system-packages --quiet pillow \
-              || sudo env "PATH=$PATH" "$(command -v python3)" -m pip install --break-system-packages --quiet pillow
-            python3 -c 'import PIL; print("PIL ok", PIL.__version__)'
-          fi
+            libwayland-dev libvulkan-dev python3-pil > /dev/null
           echo "apt done"
       - name: A virtual screen with software Vulkan (lavapipe, Horizon parity-hosted pattern)
         run: |
@@ -184,27 +212,21 @@ jobs:
           [ -n "$icd" ] || { echo "::error::no lavapipe driver file"; exit 1; }
           { echo "DISPLAY=:90"; echo "VK_DRIVER_FILES=$icd"; echo "VK_ICD_FILENAMES=$icd"; } >> "$GITHUB_ENV"
           echo "lavapipe ICD: $icd"
-      - name: E2E root layout (outside the port tree; launcher-game.sh equivalents) + pin facts
+      - name: E2E root layout (outside the port tree) + pin facts
         run: |
           E2E_ROOT="$RUNNER_TEMP/e2e-root"
-          E2E_DATA="$E2E_ROOT/root/data"
-          E2E_CONFIG="$E2E_ROOT/root/config"
-          E2E_HOME="$E2E_ROOT/root/home"
-          mkdir -p "$E2E_DATA" "$E2E_CONFIG" "$E2E_HOME" "$E2E_ROOT/scratch" \
-            "$PWD/e2e-shots" "$PWD/ports/_shared/evidence"
+          mkdir -p "$E2E_ROOT/root/data" "$E2E_ROOT/root/config" "$E2E_ROOT/root/home" "$E2E_ROOT/scratch"
           {
             echo "E2E_ROOT=$E2E_ROOT"
-            echo "E2E_DATA=$E2E_DATA"
-            echo "E2E_CONFIG=$E2E_CONFIG"
-            echo "E2E_HOME=$E2E_HOME"
-            echo "HOME=$E2E_HOME"
-            echo "XDG_DATA_HOME=$E2E_DATA"
-            echo "XDG_CONFIG_HOME=$E2E_CONFIG"
+            echo "E2E_DATA=$E2E_ROOT/root/data"
+            echo "HOME=$E2E_ROOT/root/home"
+            echo "XDG_DATA_HOME=$E2E_ROOT/root/data"
+            echo "XDG_CONFIG_HOME=$E2E_ROOT/root/config"
             echo "HORIZON_SDK_BASE=https://dl.playhorizon.dev"
+            echo "SDK_PIN7=${SDK_PIN:0:7}"
           } >> "$GITHUB_ENV"
-          echo "SDK_PIN7=${SDK_PIN:0:7}" >> "$GITHUB_ENV"
           echo "pin: $SDK_PIN (short ${SDK_PIN:0:7})"
-      - name: Fetch released launcher (sha256-verified; launcher-game.sh ensure equivalent)
+      - name: Fetch released launcher (sha256-verified)
         run: |
           base="https://github.com/horizon-rust/horizon/releases/download/launcher%40$LAUNCHER_VERSION"
           mkdir -p "$PWD/.launcher-bin"
@@ -215,15 +237,6 @@ jobs:
           chmod +x "$PWD/.launcher-bin/horizon-launcher"
           echo "LAUNCHER=$PWD/.launcher-bin/horizon-launcher" >> "$GITHUB_ENV"
           "$PWD/.launcher-bin/horizon-launcher" --version
-      - name: Cache kept SDK slices + launcher Rust (keyed by pin)
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.temp }}/e2e-root/root/data/horizon-launcher/native
-            ${{ runner.temp }}/e2e-root/root/data/horizon-launcher/rust
-          key: sdk-kept-content-${{ runner.os }}-${{ env.SDK_PIN }}-v1
-          restore-keys: |
-            sdk-kept-content-${{ runner.os }}-${{ env.SDK_PIN }}-
       - name: Discover the Nightly tag for this pin (launcher versions)
         run: |
           tag=$("$LAUNCHER" versions --json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); rows=d if isinstance(d,list) else d.get('versions',[]); names=[r if isinstance(r,str) else r.get('tag','') for r in rows]; print(next((n for n in names if n.endswith('-$SDK_PIN7')), ''))")
@@ -290,125 +303,264 @@ jobs:
           tail -n 20 "$RUNNER_TEMP/prepare.log"
           echo "EXIT:$code" | tee -a "$RUNNER_TEMP/prepare.log"
           exit $code
-      - name: Assert prepared marker + facts/items (verify_content inputs)
+      - name: Assert prepared marker
         run: |
           RES_DIR="$E2E_DATA/horizon-launcher/versions/$NIGHTLY_TAG/.local/horizon-client/26.3"
           test -f "$RES_DIR/horizon-resources.json" && echo "prepared: $RES_DIR" || { echo "::error::no horizon-resources.json under $RES_DIR"; exit 1; }
-          test -f "$RES_DIR/facts.json" && test -f "$RES_DIR/items.json" && echo "facts.json + items.json present" || { echo "::error::prepared root lacks facts.json/items.json (verify_content needs them)"; ls "$RES_DIR" | head -n 30; exit 1; }
           echo "RES_DIR=$RES_DIR" >> "$GITHUB_ENV"
-      - name: Cache the ATM10 jar for verify_content (Modrinth CDN by URL, sha1 asserted when recorded)
+      - name: Instance e2e on the pin Nightly (ensure_instance + pin_instance equivalents)
+        run: |
+          "$LAUNCHER" instance create e2e --json > /dev/null 2>&1 || true
+          "$LAUNCHER" instance version e2e "$NIGHTLY_TAG" --json
+      - name: Seed the launcher SDK index (seed_sdk equivalent; kept index + version record)
+        run: |
+          SDKC="$E2E_DATA/horizon-launcher/native/sdk"
+          mkdir -p "$SDKC/$SDK_PIN" "$SDKC/versions"
+          for f in sdk.json surface.json; do curl -fsSL -o "$SDKC/$SDK_PIN/$f" "https://dl.playhorizon.dev/sdk-$SDK_PIN/$f"; done
+          printf '%s\n' "$SDK_PIN" > "$SDKC/versions/$NIGHTLY_TAG"
+          echo "seeded $SDKC/$SDK_PIN + versions/$NIGHTLY_TAG = $SDK_PIN"
+      - name: Parent 0.2.48 package (the published surface) -> source tree, pin asserted
+        run: |
+          mkdir -p "$RUNNER_TEMP/parent-dl"
+          curl -fsSL -m 600 -o "$RUNNER_TEMP/parent-dl/industrialforegoing.hmod" \
+            "https://github.com/$PARENT_REPO/releases/download/industrialforegoing-$PARENT_VERSION/industrialforegoing.hmod"
+          got=$(sha256sum "$RUNNER_TEMP/parent-dl/industrialforegoing.hmod" | cut -d' ' -f1)
+          [ "$got" = "$PARENT_PKG_SHA256" ] || { echo "::error::parent package sha256 $got != recorded $PARENT_PKG_SHA256"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/parent-src"
+          unzip -q "$RUNNER_TEMP/parent-dl/industrialforegoing.hmod" -d "$RUNNER_TEMP/parent-src"
+          echo "PARENT_SRC=$RUNNER_TEMP/parent-src" >> "$GITHUB_ENV"
+          ppin=$(python3 -c "import tomllib;print(tomllib.load(open('$RUNNER_TEMP/parent-src/horizon-mod.toml','rb'))['native']['horizon'])")
+          pver=$(python3 -c "import tomllib;print(tomllib.load(open('$RUNNER_TEMP/parent-src/horizon-mod.toml','rb'))['version'])")
+          [ "$pver" = "$PARENT_VERSION" ] || { echo "::error::parent package version $pver != $PARENT_VERSION"; exit 1; }
+          [ "$ppin" = "$SDK_PIN" ] || { echo "::error::parent pin $ppin != workflow pin $SDK_PIN"; exit 1; }
+          pch=$(find "$RUNNER_TEMP/parent-src/data/$PARENT_ID/recipe/dissolution_chamber" -name '*.json' | wc -l)
+          echo "parent $PARENT_ID $pver at $ppin (published package sha256 verified); $pch dissolution-chamber recipe files"
+          echo "PARENT_CHAMBER_RECIPES=$pch" >> "$GITHUB_ENV"
+      - name: Cache runner-built pin launcher (bare binary, keyed by pin+commit)
+        id: pinlauncher-cache
+        uses: actions/cache@v4
+        with:
+          path: .launcher-pinbuilt
+          key: pinlauncher-${{ env.SDK_PIN }}-v1
+          restore-keys: |
+            pinlauncher-${{ env.SDK_PIN }}-
+      - name: Parent native-build, released launcher (sets calls_refused on SDK calls refusal)
+        id: nativebuild
         shell: bash
         run: |
-          JAR_URL=""
-          JAR_FILE="mifa-neoforge-1.21.x-2.1.0.jar"
-          JAR_SHA1="b59f8679cae16ee38254cd30c2fa4977e4830661"
-          if [ -z "$JAR_URL" ]; then echo "no ATM10 jar URL recorded for this port; skipping jar fetch (verify_content needs a jar if the harness calls it)"; exit 0; fi
-          for d in "$GITHUB_WORKSPACE/../_shared/licence-cache" "$GITHUB_WORKSPACE/../_shared/carry-work/$MOD_ID/jars" "$GITHUB_WORKSPACE/ports/_shared/licence-cache"; do
-            mkdir -p "$d"
-            curl -fsSL -m 300 -o "$d/$JAR_FILE" "$JAR_URL"
-            if [ -n "$JAR_SHA1" ]; then
-              got=$(sha1sum "$d/$JAR_FILE" | cut -d' ' -f1)
-              [ "$got" = "$JAR_SHA1" ] || { echo "::error::jar sha1 $got != recorded $JAR_SHA1"; exit 1; }
-            fi
-          done
-          echo "jar cached at 3 locations ($JAR_FILE${JAR_SHA1:+, sha1 verified})"
-      - name: Export the unmodded Nightly game + ctl (content launches via --dev-mod)
+          set +e
+          timeout 2400 "$LAUNCHER" native-build "$PARENT_SRC" --instance e2e --trust-native-code --json > "$RUNNER_TEMP/native-build.log" 2>&1
+          code=$?
+          tail -n 30 "$RUNNER_TEMP/native-build.log"
+          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/native-build.log"
+          if [ $code -ne 0 ] && grep -qE 'calls|unknown asset kind' "$RUNNER_TEMP/native-build.log"; then
+            echo "::warning::released launcher $LAUNCHER_VERSION refused the SDK calls asset (exit $code); will retry with the runner-built pin launcher"
+            echo "calls_refused=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit $code
+      - name: Rust 1.99.1 for the launcher build (only on calls refusal + cache miss)
+        if: steps.nativebuild.outputs.calls_refused == 'true' && steps.pinlauncher-cache.outputs.cache-hit != 'true'
         run: |
-          V="$E2E_DATA/horizon-launcher/versions/$NIGHTLY_TAG"
-          exp() { rm -rf "$2"; mkdir -p "$2"; for f in "$1"/horizon-client "$1"/horizon-ctl "$1"/lib*.so "$1"/horizon-wasm-std.wasm "$1"/research-lock.json "$1"/PLAY.txt; do [ -e "$f" ] && cp -a "$f" "$2/"; done; echo "exported $1 -> $2 ($(ls "$2" | wc -l) entries)"; }
-          exp "$V" "$E2E_ROOT/exports/$MOD_ID"
-          exp "$V" "$E2E_ROOT/exports/control"
-          test -x "$E2E_ROOT/exports/$MOD_ID/horizon-client" && test -x "$E2E_ROOT/exports/$MOD_ID/horizon-ctl" || { echo "::error::export lacks game/ctl"; ls "$V" | head -n 30; ls "$E2E_ROOT/exports/$MOD_ID"; exit 1; }
-          if ldd "$E2E_ROOT/exports/$MOD_ID/horizon-client" 2>/dev/null | grep -q 'not found'; then echo "::error::exported game misses libraries:"; ldd "$E2E_ROOT/exports/$MOD_ID/horizon-client" | grep 'not found'; exit 1; fi
-          echo "exported unmodded $NIGHTLY_TAG; ldd clean"
-      - name: Cache cargo-horizon-mod tool + fetch SDK api-source (e2e package build)
-        id: hmodtool-e2e-cache
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.1 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version && cargo --version
+      - name: Build the pin launcher on this runner (codeload by full pin sha; release manifest-path build)
+        if: steps.nativebuild.outputs.calls_refused == 'true' && steps.pinlauncher-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set +e
+          src="$RUNNER_TEMP/horizon-src"
+          mkdir -p "$src"
+          curl -fsSL -m 900 -o "$RUNNER_TEMP/horizon-$SDK_PIN.tar.gz" "https://codeload.github.com/horizon-rust/horizon/tar.gz/$SDK_PIN"
+          tar xzf "$RUNNER_TEMP/horizon-$SDK_PIN.tar.gz" -C "$src" --strip-components=1
+          test -f "$src/launcher/Cargo.toml" || { echo "::error::no launcher/Cargo.toml in the $SDK_PIN source tarball"; ls "$src" | head; exit 1; }
+          echo "source: horizon @ $SDK_PIN ($(du -sh "$src" | cut -f1))"
+          CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$RUNNER_TEMP/launcher-target" \
+            timeout 3600 "$HOME/.cargo/bin/cargo" build --release --locked \
+            --manifest-path "$src/launcher/Cargo.toml" > "$RUNNER_TEMP/launcher-build.log" 2>&1
+          code=$?
+          tail -n 15 "$RUNNER_TEMP/launcher-build.log"
+          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/launcher-build.log"
+          [ $code -eq 0 ] || exit $code
+          mkdir -p "$PWD/.launcher-pinbuilt"
+          cp "$RUNNER_TEMP/launcher-target/release/horizon-launcher" "$PWD/.launcher-pinbuilt/horizon-launcher"
+          chmod +x "$PWD/.launcher-pinbuilt/horizon-launcher"
+          echo "runner-built pin launcher installed: $PWD/.launcher-pinbuilt/horizon-launcher ($(stat -c %s "$PWD/.launcher-pinbuilt/horizon-launcher") bytes)"
+          rm -rf "$RUNNER_TEMP/launcher-target" "$src" "$RUNNER_TEMP/horizon-$SDK_PIN.tar.gz"
+          df -h / | tail -n 1
+      - name: Smoke-exec the runner-built pin launcher (glibc proof on this runner)
+        if: steps.nativebuild.outputs.calls_refused == 'true'
+        shell: bash
+        run: |
+          bin="$PWD/.launcher-pinbuilt/horizon-launcher"
+          test -x "$bin" || { echo "::error::pin launcher binary missing at $bin (cache restore and build both failed to provide it)"; exit 1; }
+          chmod +x "$bin"
+          "$bin" --version
+          if ldd "$bin" 2>/dev/null | grep -q 'not found'; then echo "::error::pin launcher misses libraries:"; ldd "$bin" | grep 'not found'; exit 1; fi
+          echo "ldd clean; max GLIBC symbol: $(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1) (runner: $(ldd --version | head -1))"
+          echo "sha256: $(sha256sum "$bin" | cut -d' ' -f1)  bytes: $(stat -c %s "$bin")"
+      - name: Parent native-build retry with the runner-built pin launcher
+        if: steps.nativebuild.outputs.calls_refused == 'true'
+        shell: bash
+        run: |
+          set +e
+          timeout 2400 "$PWD/.launcher-pinbuilt/horizon-launcher" native-build "$PARENT_SRC" --instance e2e --trust-native-code --json > "$RUNNER_TEMP/native-build-pinbuilt.log" 2>&1
+          code=$?
+          tail -n 30 "$RUNNER_TEMP/native-build-pinbuilt.log"
+          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/native-build-pinbuilt.log"
+          exit $code
+      - name: Export the parent-built game + ctl (mifa launches via --dev-mod)
+        run: |
+          V="$E2E_DATA/horizon-launcher/versions"
+          built=$(ls -dt "$V"/native-"$SDK_PIN7"-* 2>/dev/null | head -n 1)
+          [ -n "$built" ] && [ -d "$built" ] || { echo "::error::no native-$SDK_PIN7-* version built"; ls "$V"; exit 1; }
+          [ -d "$built/horizon-native-mods/$PARENT_ID" ] || { echo "::error::$built carries no $PARENT_ID"; ls "$built/horizon-native-mods"; exit 1; }
+          exp="$E2E_ROOT/exports/$MOD_ID"
+          rm -rf "$exp"; mkdir -p "$exp"
+          for f in "$built"/horizon-client "$built"/horizon-ctl "$built"/lib*.so "$built"/horizon-wasm-std.wasm "$built"/research-lock.json "$built"/PLAY.txt; do [ -e "$f" ] && cp -a "$f" "$exp/"; done
+          [ -d "$built/horizon-native-mods" ] && cp -a "$built/horizon-native-mods" "$exp/"
+          [ -f "$built/native-mods.json" ] && cp -a "$built/native-mods.json" "$exp/"
+          python3 - "$exp/native-mods.json" "$SDK_PIN" "$PARENT_ID" <<'PYEOF'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d.get('horizon') == sys.argv[2], d.get('horizon')
+          assert any(m.get('id') == sys.argv[3] for m in d.get('mods', [])), d
+          assert not d.get('left_out'), d.get('left_out')
+          print('native-mods.json OK:', d.get('horizon', '')[:7], [m.get('id') for m in d.get('mods', [])])
+          PYEOF
+          test -x "$exp/horizon-client" && test -x "$exp/horizon-ctl" || { echo "::error::export lacks game/ctl"; ls "$exp"; exit 1; }
+          if ldd "$exp/horizon-client" 2>/dev/null | grep -q 'not found'; then echo "::error::exported game misses libraries:"; ldd "$exp/horizon-client" | grep 'not found'; exit 1; fi
+          echo "exported $(basename "$built") -> $exp ($(ls "$exp" | wc -l) entries); ldd clean"
+      - name: Cargo cache (e2e job package build; pin-keyed)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-content-${{ runner.os }}-${{ env.SDK_PIN }}-v1
+          restore-keys: |
+            cargo-content-${{ runner.os }}-${{ env.SDK_PIN }}-
+      - name: Rust 1.99.1 for the package build
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.1 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version && cargo --version
+      - name: Cache cargo-horizon-mod tool (pin-keyed; shared with the ladder job)
+        id: hmodtool-cache-e2e
         uses: actions/cache@v4
         with:
           path: .hmod-tool
           key: hmodtool-${{ env.SDK_PIN }}-v1
           restore-keys: |
             hmodtool-${{ env.SDK_PIN }}-
-      - name: Build the content package in-workflow (root/content copies for harness preconditions)
+      - name: Build cargo-horizon-mod on the runner (codeload by full pin)
+        if: steps.hmodtool-cache-e2e.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          src="$RUNNER_TEMP/horizon-src-tool"
+          mkdir -p "$src"
+          curl -fsSL -m 900 -o "$RUNNER_TEMP/horizon-$SDK_PIN.tar.gz" "https://codeload.github.com/horizon-rust/horizon/tar.gz/$SDK_PIN"
+          tar xzf "$RUNNER_TEMP/horizon-$SDK_PIN.tar.gz" -C "$src" --strip-components=1
+          CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$RUNNER_TEMP/hmodtool-target" \
+            timeout 1200 cargo build --release --locked \
+            --manifest-path "$src/crates/cargo-horizon-mod/Cargo.toml" > "$RUNNER_TEMP/hmodtool-build.log" 2>&1
+          code=$?
+          tail -n 10 "$RUNNER_TEMP/hmodtool-build.log"
+          echo "EXIT:$code" | tee -a "$RUNNER_TEMP/hmodtool-build.log"
+          [ $code -eq 0 ] || exit $code
+          mkdir -p "$PWD/.hmod-tool"
+          cp "$RUNNER_TEMP/hmodtool-target/release/cargo-horizon-mod" "$PWD/.hmod-tool/cargo-horizon-mod"
+          rm -rf "$RUNNER_TEMP/hmodtool-target" "$src"
+      - name: Fetch + verify the pin SDK api-source slice; materialise .horizon/sdk/api
+        shell: bash
+        run: |
+          mkdir -p .sdk-cache .horizon/sdk/api
+          base="https://dl.playhorizon.dev/sdk-$SDK_PIN"
+          curl -fsSLO "$base/sdk.json"
+          curl -fsSLO "$base/SHA256SUMS"
+          curl -fsSLO "$base/api-source.tar.xz"
+          mv sdk.json SHA256SUMS api-source.tar.xz .sdk-cache/
+          grep '  api-source.tar.xz$' .sdk-cache/SHA256SUMS | (cd .sdk-cache && sha256sum -c --quiet -) \
+            && echo "SDK api-source sha256-verified"
+          tar -xJf .sdk-cache/api-source.tar.xz -C .horizon/sdk/api
+          test -f .horizon/sdk/api/crates/horizon-mod-api/Cargo.toml && echo "SDK api materialised"
+      - name: Build the delivered package in-workflow (mifa.hmod at the workspace root)
         shell: bash
         run: |
           set +e
           export PATH="$PWD/.hmod-tool:$HOME/.cargo/bin:$PATH"
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.1 --profile minimal
-          export PATH="$HOME/.cargo/bin:$PATH"
-          if [ ! -x "$PWD/.hmod-tool/cargo-horizon-mod" ]; then
-            src="$RUNNER_TEMP/horizon-src-tool-e2e"
-            mkdir -p "$src"
-            archive="$RUNNER_TEMP/horizon-$SDK_PIN.tar.gz"
-            [ -f "$archive" ] || curl -fsSL -m 900 -o "$archive" "https://codeload.github.com/horizon-rust/horizon/tar.gz/$SDK_PIN"
-            tar xzf "$archive" -C "$src" --strip-components=1
-            CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$RUNNER_TEMP/hmodtool-target-e2e" \
-              timeout 1200 cargo build --release --locked \
-              --manifest-path "$src/crates/cargo-horizon-mod/Cargo.toml" > "$RUNNER_TEMP/hmodtool-build.log" 2>&1
-            code=$?
-            tail -n 10 "$RUNNER_TEMP/hmodtool-build.log"
-            [ $code -eq 0 ] || { echo "::error::cargo-horizon-mod build failed EXIT:$code"; exit $code; }
-            mkdir -p "$PWD/.hmod-tool"
-            cp "$RUNNER_TEMP/hmodtool-target-e2e/release/cargo-horizon-mod" "$PWD/.hmod-tool/cargo-horizon-mod"
-            rm -rf "$RUNNER_TEMP/hmodtool-target-e2e" "$src"
-          fi
-          if [ ! -f .horizon/sdk/api/crates/horizon-mod-api/Cargo.toml ]; then
-            base="https://dl.playhorizon.dev/sdk-$SDK_PIN"
-            mkdir -p .sdk-cache .horizon/sdk/api
-            curl -fsSLO "$base/sdk.json" && curl -fsSLO "$base/SHA256SUMS" && curl -fsSLO "$base/api-source.tar.xz"
-            mv sdk.json SHA256SUMS api-source.tar.xz .sdk-cache/
-            grep '  api-source.tar.xz$' .sdk-cache/SHA256SUMS | (cd .sdk-cache && sha256sum -c --quiet -)
-            tar -xJf .sdk-cache/api-source.tar.xz -C .horizon/sdk/api
-          fi
-          (
-            cd "$MANIFEST_DIR"
-            timeout 1200 env -u HORIZON_SDK_BASE cargo horizon-mod build > "$RUNNER_TEMP/package-build.log" 2>&1
-          )
+          timeout 1200 env -u HORIZON_SDK_BASE cargo horizon-mod build > "$RUNNER_TEMP/package-build.log" 2>&1
           code=$?
-          tail -n 15 "$RUNNER_TEMP/package-build.log"
+          tail -n 10 "$RUNNER_TEMP/package-build.log"
           echo "EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
           [ $code -eq 0 ] || exit $code
-          hmod="$MANIFEST_DIR/target/horizon-mod/$MOD_ID.hmod"
-          test -f "$hmod" || { echo "::error::package build produced no $hmod"; exit 1; }
-          cp "$hmod" "$PWD/$MOD_ID.hmod"
-          if [ -d "$PWD/content" ]; then cp "$hmod" "$PWD/content/$MOD_ID.hmod"; fi
-          echo "content package built in-workflow: $(sha256sum "$PWD/$MOD_ID.hmod")"
-      - name: Run tools/e2e.sh (offscreen under Xvfb/lavapipe; unmodded Nightly + --dev-mod)
+          python3 tools/pack_license.py 2>&1 | tee -a "$RUNNER_TEMP/package-build.log"
+          code=${PIPESTATUS[0]}
+          echo "PACK_EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
+          [ $code -eq 0 ] || exit $code
+          echo "mifa.hmod: $(stat -c %s mifa.hmod) bytes, sha256 $(sha256sum mifa.hmod | cut -d' ' -f1)"
+      - name: "Run tools/e2e.sh (two-mod game: parent built + --dev-mod mifa; offscreen under Xvfb/lavapipe)"
         shell: bash
         run: |
           set +e
           mkdir -p "$E2E_ROOT/scratch" "$PWD/e2e-shots" /tmp/opencode
           env GAME="$E2E_ROOT/exports/$MOD_ID/horizon-client" \
               CTL="$E2E_ROOT/exports/$MOD_ID/horizon-ctl" \
-              CONTROL_GAME="$E2E_ROOT/exports/control/horizon-client" \
+              CONTROL_GAME="$E2E_ROOT/exports/$MOD_ID/horizon-client" \
               RES="$RES_DIR" HORIZON_RES="$RES_DIR" \
               E2E_TMP="$E2E_ROOT/scratch" \
-              SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e.sock" GSOCK="$E2E_ROOT/scratch/$MOD_ID-e2e-guest.sock" \
+              SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e.sock" \
+              PARENT_CHAMBER_RECIPES="$PARENT_CHAMBER_RECIPES" \
               SHOT_DIR="$PWD/e2e-shots" LOG="$RUNNER_TEMP/e2e-transcript.log" \
-              timeout 9000 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-human.log" 2>&1
+              timeout 5400 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-human.log" 2>&1
           code=$?
-          tail -n 40 "$RUNNER_TEMP/e2e-transcript.log" 2>/dev/null || tail -n 40 "$RUNNER_TEMP/e2e-human.log"
+          tail -n 80 "$RUNNER_TEMP/e2e-transcript.log" 2>/dev/null || tail -n 80 "$RUNNER_TEMP/e2e-human.log"
           echo "EXIT:$code"
           exit $code
-      - name: Inverted SELFTEST leg (must fail; only when the harness honors SELFTEST=1)
-        if: env.RUN_SELFTEST == 'true'
+      - name: Inverted SELFTEST leg (must fail; harness honors SELFTEST=1)
+        if: env.RUN_SELFTEST == 'true' && success()
         shell: bash
         run: |
           set +e
           env GAME="$E2E_ROOT/exports/$MOD_ID/horizon-client" \
               CTL="$E2E_ROOT/exports/$MOD_ID/horizon-ctl" \
-              CONTROL_GAME="$E2E_ROOT/exports/control/horizon-client" \
+              CONTROL_GAME="$E2E_ROOT/exports/$MOD_ID/horizon-client" \
               RES="$RES_DIR" HORIZON_RES="$RES_DIR" \
               E2E_TMP="$E2E_ROOT/scratch" \
-              SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e.sock" GSOCK="$E2E_ROOT/scratch/$MOD_ID-e2e-guest.sock" \
+              SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e.sock" \
+              PARENT_CHAMBER_RECIPES="$PARENT_CHAMBER_RECIPES" \
               SHOT_DIR="$PWD/e2e-shots" LOG="$RUNNER_TEMP/e2e-selftest-transcript.log" \
               SELFTEST=1 \
-              timeout 2400 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-selftest.log" 2>&1
+              timeout 5400 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-selftest.log" 2>&1
           code=$?
-          tail -n 40 "$RUNNER_TEMP/e2e-selftest-transcript.log" 2>/dev/null || tail -n 40 "$RUNNER_TEMP/e2e-selftest.log"
+          tail -n 80 "$RUNNER_TEMP/e2e-selftest-transcript.log" 2>/dev/null || tail -n 80 "$RUNNER_TEMP/e2e-selftest.log"
           echo "EXIT:$code"
-          if [ $code -eq 0 ]; then echo "::error::SELFTEST=1 run PASSED — the inverted assertion did not fail (exit 0); the harness is not fail-capable under SELFTEST or does not honor the env"; exit 1; fi
+          if [ $code -eq 0 ]; then echo "::error::SELFTEST=1 run PASSED — the inverted assertion did not fail (exit 0)"; exit 1; fi
           echo "SELFTEST inverted leg failed as required (EXIT:$code)"
+      - name: Control leg (the same game without --dev-mod; must fail)
+        if: env.RUN_SELFTEST == 'true' && success()
+        shell: bash
+        run: |
+          set +e
+          env GAME="$E2E_ROOT/exports/$MOD_ID/horizon-client" \
+              CTL="$E2E_ROOT/exports/$MOD_ID/horizon-ctl" \
+              CONTROL_GAME="$E2E_ROOT/exports/$MOD_ID/horizon-client" \
+              RES="$RES_DIR" HORIZON_RES="$RES_DIR" \
+              E2E_TMP="$E2E_ROOT/scratch" \
+              SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e.sock" \
+              SHOT_DIR="$PWD/e2e-shots" LOG="$RUNNER_TEMP/e2e-negative-transcript.log" \
+              NEGATIVE=1 \
+              timeout 5400 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-negative.log" 2>&1
+          code=$?
+          tail -n 80 "$RUNNER_TEMP/e2e-negative-transcript.log" 2>/dev/null || tail -n 80 "$RUNNER_TEMP/e2e-negative.log"
+          echo "EXIT:$code"
+          if [ $code -eq 0 ]; then echo "::error::NEGATIVE=1 control run PASSED — it must fail"; exit 1; fi
+          echo "control leg failed as required (EXIT:$code)"
       - name: Upload e2e logs (text only; no Mojang-derived files ever)
         if: always()
         uses: actions/upload-artifact@v4
@@ -419,21 +571,23 @@ jobs:
             ${{ runner.temp }}/e2e-human.log
             ${{ runner.temp }}/e2e-selftest-transcript.log
             ${{ runner.temp }}/e2e-selftest.log
+            ${{ runner.temp }}/e2e-negative-transcript.log
+            ${{ runner.temp }}/e2e-negative.log
             ${{ runner.temp }}/package-build.log
-            ${{ runner.temp }}/hmodtool-build.log
+            ${{ runner.temp }}/native-build.log
+            ${{ runner.temp }}/native-build-pinbuilt.log
+            ${{ runner.temp }}/launcher-build.log
             ${{ runner.temp }}/prepare.log
-            ${{ runner.temp }}/patches.log
-            ${{ runner.temp }}/fits.log
+            ${{ runner.temp }}/hmodtool-build.log
           retention-days: 7
           if-no-files-found: ignore
-      - name: Upload e2e screenshots (1-day retention; local analysis then delete)
+      - name: Upload e2e screenshots (1-day retention; this harness takes none)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-shots-${{ github.run_id }}
           path: |
             e2e-shots/**
-            ports/_shared/evidence/**/*.png
             ${{ runner.temp }}/e2e-root/scratch/**/*.png
           retention-days: 1
           if-no-files-found: ignore

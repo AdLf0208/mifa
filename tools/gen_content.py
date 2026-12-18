@@ -106,6 +106,15 @@ def recipe(kind: str, tier: int, previous: str, fluid: str, mb: int, ticks: int)
             "#c:gears/netherite",
             previous,
         ]
+    elif tier == 6:
+        head = [
+            "minecraft:amethyst_block",
+            "minecraft:shulker_shell",
+            "#c:glass_panes/colorless",
+            "#c:glass_panes/colorless",
+            "#c:gears/netherite",
+            previous,
+        ]
     elif tier == 7:
         head = [
             "minecraft:beacon",
@@ -156,12 +165,16 @@ def recipe(kind: str, tier: int, previous: str, fluid: str, mb: int, ticks: int)
 
 # Carried: the tiers whose every ingredient resolves at the pin. `_4` (a
 # `c:experience` fluid tag with no member — not even a fluid id the parent's
-# reader takes), `_5` (`industrialforegoing:sludge`) and `_6`
-# (`industrialforegoing:biofuel`) are the blocked ones, in notes.md.
+# reader takes) and `_5` (`industrialforegoing:sludge`) are the blocked ones,
+# in notes.md. `_6` was blocked on `industrialforegoing:biofuel` until the
+# parent's 0.2.48 BioReactor declared that fluid key; it is carried now and the
+# port's dependency floor names 0.2.48 for it.
 CARRIED = [
     # (kind, tier, the previous tier item, fluid, mB, ticks, file stem)
     ("efficiency", 3, "industrialforegoing:efficiency_addon_tier_2",
      "industrialforegoing:pink_slime", 3000, 600, "efficiency_addon_3"),
+    ("efficiency", 6, "mifa:efficiency_addon_5",
+     "industrialforegoing:biofuel", 6000, 1200, "efficiency_addon_6"),
     ("efficiency", 7, "mifa:efficiency_addon_6",
      "industrialforegoing:ether_gas", 7000, 1400, "efficiency_addon_7"),
     ("efficiency", 8, "mifa:efficiency_addon_7",
@@ -170,12 +183,16 @@ CARRIED = [
     # carried: both name `industrialforegoing:processing_addon_tier_2`, and the
     # parent port ships no processing addon at all (its item set is the two
     # efficiency and the two speed tiers). notes.md carries the symbol.
+    ("processing", 6, "mifa:processing_addon_5",
+     "industrialforegoing:biofuel", 6000, 1200, "processing_addon_6"),
     ("processing", 7, "mifa:processing_addon_6",
      "industrialforegoing:ether_gas", 7000, 1400, "processing_addon_7"),
     ("processing", 8, "mifa:processing_addon_7",
      "industrialforegoing:ether_gas", 8000, 1600, "processing_addon_8"),
     ("speed", 3, "industrialforegoing:speed_addon_tier_2",
      "industrialforegoing:pink_slime", 3000, 600, "speed_addon_3"),
+    ("speed", 6, "mifa:speed_addon_5",
+     "industrialforegoing:biofuel", 6000, 1200, "speed_addon_6"),
     ("speed", 7, "mifa:speed_addon_6",
      "industrialforegoing:ether_gas", 7000, 1400, "speed_addon_7"),
     ("speed", 8, "mifa:speed_addon_7",
