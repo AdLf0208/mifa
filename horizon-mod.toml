@@ -10,7 +10,7 @@ makes a Water Condensator's bar fall four a tick where an empty slot falls one, 
 efficiency addon shortens it to 70. A tier 3 speed addon also ships with its own netherite gear —
 the convention `c:gears/netherite` tier the chain consumes — made in a smithing table from a
 diamond gear and a netherite ingot, and every tier's chamber recipe the parent's fluids allow:
-tier 3 in pink slime, tiers 7 and 8 in ether gas, plus ModRecipeProvider's cheaper re-declarations
+tier 3 in pink slime, tier 6 in biofuel, tiers 7 and 8 in ether gas, plus ModRecipeProvider's cheaper re-declarations
 of the parent's tier 2 addons. Eight of the 21 chamber recipes are not carried: the three tier-4
 recipes ask for a `c:experience` fluid tag with no member at this pin, the three tier-5 ones for
 the `sludge` fluid the parent does not declare, and processing tier 3 with its re-declared tier 2
