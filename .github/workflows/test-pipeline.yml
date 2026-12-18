@@ -6,10 +6,11 @@
 #     read; the parent's manifest is asserted to name the same pin.
 #   - No native-build/export of mifa itself: the e2e launches a game whose
 #     only native mod is the parent (industrialforegoing), built from the
-#     PUBLISHED 0.2.48 package (its public release asset, sha256-verified,
+#     PUBLISHED 0.2.49 package (its public release asset, sha256-verified,
 #     unzipped: it carries src/ + Cargo.toml), with --dev-mod mifa.hmod.
-#     0.2.48 is the parent's first BioReactor release: it declares
-#     industrialforegoing:biofuel, which the three tier-6 recipes name.
+#     0.2.49 is the current published parent (0.2.48 was its first BioReactor
+#     release: it declares industrialforegoing:biofuel, which the three tier-6
+#     recipes name).
 #   - Ladder = content checks (gen_content --check, package build x2
 #     byte-identical, check, licence pack x2 identical, fits not-applicable,
 #     package artifact + manifest for the mirror).
@@ -29,8 +30,8 @@ env:
   RUN_SELFTEST: "true"
   PARENT_ID: "industrialforegoing"
   PARENT_REPO: "AdLf0208/industrial_foregoing"
-  PARENT_VERSION: "0.2.48"
-  PARENT_PKG_SHA256: "d165d73e6160235b4b77f89653b143d8bb9ea00981d3547e0e88babb2fbdcbb1"
+  PARENT_VERSION: "0.2.49"
+  PARENT_PKG_SHA256: "f5df23c78536bfa927e3a31aed48576d0551a6a69bfa11534ae5986a6e0ca0c0"
   SDK_PIN: "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
   LAUNCHER_VERSION: "0.2.110"
   LAUNCHER_TARBALL_SHA: 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
@@ -319,7 +320,7 @@ jobs:
           for f in sdk.json surface.json; do curl -fsSL -o "$SDKC/$SDK_PIN/$f" "https://dl.playhorizon.dev/sdk-$SDK_PIN/$f"; done
           printf '%s\n' "$SDK_PIN" > "$SDKC/versions/$NIGHTLY_TAG"
           echo "seeded $SDKC/$SDK_PIN + versions/$NIGHTLY_TAG = $SDK_PIN"
-      - name: Parent 0.2.48 package (the published surface) -> source tree, pin asserted
+      - name: Parent 0.2.49 package (the published surface) -> source tree, pin asserted
         run: |
           mkdir -p "$RUNNER_TEMP/parent-dl"
           curl -fsSL -m 600 -o "$RUNNER_TEMP/parent-dl/industrialforegoing.hmod" \
