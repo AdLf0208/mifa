@@ -23,7 +23,7 @@
 #      chamber's table reports **PARENT+13** recipes, which
 #      is only true when every `c:` tag this package declares has a member. The parent's count
 #      is `PARENT_CHAMBER_RECIPES` (hosted reads it from the parent package; the default is the
-#      31 files of `industrialforegoing` 0.2.48), so a parent that carries more
+#      26 files of `industrialforegoing` 0.2.48), so a parent that carries more
 #      chamber recipes does not silently invalidate the sum;
 #   F  a wrong-ingredient control: the same grid with one cell wrong matches nothing, takes no
 #      fluid and spends no FE;
@@ -58,9 +58,9 @@ SELFTEST=${SELFTEST:-0}
 NEGATIVE=${NEGATIVE:-0}
 KEEP=${KEEP:-0}
 # The parent's own dissolution-chamber recipes, measured from the parent package the game was
-# built from (the hosted workflow counts its data files). 31 is `industrialforegoing` 0.2.48
+# built from (the hosted workflow counts its data files). 26 is `industrialforegoing` 0.2.48
 # (25 at 0.2.39/0.2.42); the chamber's table is this plus the 13 this package carries.
-PARENT_CHAMBER=${PARENT_CHAMBER_RECIPES:-31}
+PARENT_CHAMBER=${PARENT_CHAMBER_RECIPES:-26}
 WORLD=MifaE2E
 
 # The End, in the void: machines at x=200,203,..,215 (one per tier, three apart so the

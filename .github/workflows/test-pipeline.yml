@@ -129,8 +129,8 @@ jobs:
           echo "EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
           [ $code -eq 0 ] || exit $code
           sha2=$(sha256sum target/horizon-mod/mifa.hmod | cut -d' ' -f1)
-          echo "build1 sha256 $sha1"
-          echo "build2 sha256 $sha2"
+          echo "build1 sha256 $sha1" | tee -a "$RUNNER_TEMP/package-build.log"
+          echo "build2 sha256 $sha2" | tee -a "$RUNNER_TEMP/package-build.log"
           { [ "$sha1" = "$sha2" ] && [ -n "$sha1" ]; } || { echo "::error::package builds differ"; exit 1; }
           python3 tools/pack_license.py 2>&1 | tee -a "$RUNNER_TEMP/package-build.log"
           code=${PIPESTATUS[0]}
@@ -146,8 +146,8 @@ jobs:
           echo "PACK_EXIT:$code" | tee -a "$RUNNER_TEMP/package-build.log"
           [ $code -eq 0 ] || exit $code
           packed2=$(sha256sum mifa.hmod | cut -d' ' -f1)
-          echo "delivered build1 sha256 $packed1"
-          echo "delivered build2 sha256 $packed2"
+          echo "delivered build1 sha256 $packed1" | tee -a "$RUNNER_TEMP/package-build.log"
+          echo "delivered build2 sha256 $packed2" | tee -a "$RUNNER_TEMP/package-build.log"
           { [ "$packed1" = "$packed2" ] && [ -n "$packed1" ]; } || { echo "::error::delivered packages differ"; exit 1; }
           cargo horizon-mod check mifa.hmod 2>&1 | tee -a "$RUNNER_TEMP/package-build.log"
           code=${PIPESTATUS[0]}
@@ -561,6 +561,27 @@ jobs:
           echo "EXIT:$code"
           if [ $code -eq 0 ]; then echo "::error::NEGATIVE=1 control run PASSED — it must fail"; exit 1; fi
           echo "control leg failed as required (EXIT:$code)"
+      - name: Dependency refusal leg (unmodded Nightly + --dev-mod mifa; the loader must refuse by name)
+        if: success()
+        shell: bash
+        run: |
+          set +e
+          env LAUNCHER="$LAUNCHER" HORIZON_E2E_ROOT="$E2E_ROOT" E2E_TMP="$E2E_ROOT/scratch" \
+              timeout 1800 bash tools/dependency-refusal.sh > "$RUNNER_TEMP/refusal.log" 2>&1
+          code=$?
+          tail -n 40 "$RUNNER_TEMP/refusal.log"
+          exit $code
+      - name: Dependency refusal counterfactual (SELFTEST=1; must fail)
+        if: success()
+        shell: bash
+        run: |
+          set +e
+          env LAUNCHER="$LAUNCHER" HORIZON_E2E_ROOT="$E2E_ROOT" E2E_TMP="$E2E_ROOT/scratch" SELFTEST=1 \
+              timeout 1800 bash tools/dependency-refusal.sh > "$RUNNER_TEMP/refusal-selftest.log" 2>&1
+          code=$?
+          tail -n 20 "$RUNNER_TEMP/refusal-selftest.log"
+          if [ $code -eq 0 ]; then echo "::error::SELFTEST=1 refusal run PASSED (exit 0) - the inverted assertion did not fail"; exit 1; fi
+          echo "refusal counterfactual failed as required (EXIT:$code)"
       - name: Upload e2e logs (text only; no Mojang-derived files ever)
         if: always()
         uses: actions/upload-artifact@v4
@@ -573,6 +594,8 @@ jobs:
             ${{ runner.temp }}/e2e-selftest.log
             ${{ runner.temp }}/e2e-negative-transcript.log
             ${{ runner.temp }}/e2e-negative.log
+            ${{ runner.temp }}/refusal.log
+            ${{ runner.temp }}/refusal-selftest.log
             ${{ runner.temp }}/package-build.log
             ${{ runner.temp }}/native-build.log
             ${{ runner.temp }}/native-build-pinbuilt.log
