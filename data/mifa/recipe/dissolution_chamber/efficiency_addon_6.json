@@ -1,0 +1,27 @@
+{
+  "input": [
+    "minecraft:amethyst_block",
+    "minecraft:shulker_shell",
+    "#c:glass_panes/colorless",
+    "#c:glass_panes/colorless",
+    "#c:gears/netherite",
+    "mifa:efficiency_addon_5",
+    "#c:rods/blaze",
+    "#c:rods/blaze"
+  ],
+  "inputFluid": {
+    "amount": 6000,
+    "fluid": "industrialforegoing:biofuel"
+  },
+  "output": {
+    "components": {
+      "titanium:augments": {
+        "Efficiency": 0.39999998
+      }
+    },
+    "count": 1,
+    "id": "mifa:efficiency_addon_6"
+  },
+  "processingTime": 1200,
+  "type": "industrialforegoing:dissolution_chamber"
+}
